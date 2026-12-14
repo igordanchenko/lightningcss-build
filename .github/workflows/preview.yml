@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           package-manager-cache: false
@@ -42,7 +42,7 @@ jobs:
         run: npm audit signatures
 
       - name: Prune package.json
-        uses: igordanchenko/actions/prune-package-json@70afc5be4de156d0dd40c8ae40fec49e8ff84fc1 # v1.3.4
+        uses: igordanchenko/actions/prune-package-json@977827a1892c52e897eadd50846d512ba12ddbfc # v1.4.0
 
       - name: Publish preview
         uses: igordanchenko/actions/pkg-pr-new@fd3cdee2c2fe18e71eb00299a9fb0df48d7575c5 # v1.5.0
