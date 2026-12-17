@@ -6,7 +6,7 @@
 
 [![Package](https://img.shields.io/npm/v/lightningcss-build.svg?color=blue)](https://www.npmjs.com/package/lightningcss-build)
 [![Node](https://img.shields.io/node/v/lightningcss-build.svg?color=blue)](https://www.npmjs.com/package/lightningcss-build)
-[![CI](https://img.shields.io/github/actions/workflow/status/igordanchenko/lightningcss-build/ci.yml?branch=main&label=CI&color=blue)](https://github.com/igordanchenko/lightningcss-build/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/igordanchenko/lightningcss-build/release.yml?branch=main&label=CI&color=blue)](https://github.com/igordanchenko/lightningcss-build/actions/workflows/release.yml)
 [![License](https://img.shields.io/npm/l/lightningcss-build.svg?color=blue)](https://github.com/igordanchenko/lightningcss-build/blob/main/LICENSE)
 
 An opinionated CSS bundler for libraries, built on the
