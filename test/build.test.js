@@ -298,7 +298,7 @@ describe("build", () => {
     expect(existsSync(join(dir, "dist/styles.css"))).toBe(true);
   });
 
-  test("invalid browserslist query exits 1 with error", async () => {
+  test("invalid browserslist query exits 2 without building", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "package.json": JSON.stringify({ name: "t", browserslist: ["not-a-real-query 123"] }),
@@ -306,8 +306,22 @@ describe("build", () => {
     });
 
     const { code, stderr } = await runCli(["src/styles.css"], { cwd: dir });
-    expect(code).toBe(1);
-    expect(stderr.length).toBeGreaterThan(0);
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/^error: Unknown browser query `not-a-real-query 123`/);
+    expect(existsSync(join(dir, "dist"))).toBe(false);
+  });
+
+  test("conflicting browserslist configs exit 2", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "package.json": JSON.stringify({ name: "t", browserslist: ["defaults"] }),
+      ".browserslistrc": "defaults\n",
+      "src/styles.css": `.app { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/styles.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/^error: .*browserslist/i);
   });
 
   test("missing @import target: exit 1 with file info", async () => {

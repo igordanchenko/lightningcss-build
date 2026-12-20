@@ -266,11 +266,11 @@ with `BROWSERSLIST_ENV` (see
 
 ## Exit codes
 
-| Code | Meaning                                                                  |
-| ---- | ------------------------------------------------------------------------ |
-| `0`  | Build succeeded                                                          |
-| `1`  | Build error (parse error, missing `@import`, etc.)                       |
-| `2`  | Usage error (unmatched glob, missing entry, invalid directory, bad flag) |
+| Code | Meaning                                                                                               |
+| ---- | ----------------------------------------------------------------------------------------------------- |
+| `0`  | Build succeeded                                                                                       |
+| `1`  | Build error (parse error, missing `@import`, etc.)                                                    |
+| `2`  | Usage error (unmatched glob, missing entry, invalid directory, bad flag, invalid Browserslist config) |
 
 Warnings from `lightningcss` (such as an unrecognized pseudo-class) are printed
 to stderr as `⚠ entry: message at file:line:col`, also with `--silent`, and
