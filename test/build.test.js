@@ -620,9 +620,20 @@ describe("build", () => {
 
     const { code, stdout } = await runCli(["src/a.css"], { cwd: dir });
     expect(code).toBe(0);
-    expect(stdout).toContain(`lightningcss-build v${pkg.version} building src`);
+    expect(stdout.split("\n")[0]).toBe(`lightningcss-build v${pkg.version} building src`);
     expect(stdout).toContain(`${join("src", "a.css")} → ${join("dist", "a.css")}`);
     expect(stdout).toMatch(/built 1 file in \d+ms/);
+  });
+
+  test("stdout: header names the current directory as '.' with -i .", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "a.css": `.a { color: red; }\n`,
+    });
+
+    const { code, stdout } = await runCli(["-i", "."], { cwd: dir });
+    expect(code).toBe(0);
+    expect(stdout.split("\n")[0]).toBe(`lightningcss-build v${pkg.version} building .`);
   });
 
   test("stdout: summary pluralizes for multiple entries", async () => {
