@@ -102,7 +102,19 @@ describe("build", () => {
 
     const { code, stderr } = await runCli(["other/x.css"], { cwd: dir });
     expect(code).toBe(2);
-    expect(stderr).toContain("is not under input dir");
+    expect(stderr).toBe(`error: entry 'other/x.css' is not under input dir 'src'\n`);
+  });
+
+  test("glob match outside inputDir exits 2, named relative to cwd", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "other/x.css": `.x { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["*/*.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toBe(`error: entry '${join("other", "x.css")}' is not under input dir 'src'\n`);
   });
 
   test("output dir equal to input dir exits 2 without overwriting sources", async () => {
@@ -172,7 +184,7 @@ describe("build", () => {
 
     const { code, stderr, stdout } = await runCli(["-o", outputDir], { cwd: dir });
     expect(code).toBe(2);
-    expect(stderr).toContain(`output dir '${join(dir, ...outputDir.split("/"))}' is not a directory`);
+    expect(stderr).toBe(`error: output dir '${join(...outputDir.split("/"))}' is not a directory\n`);
     expect(stdout).toBe("");
   });
 
@@ -306,7 +318,8 @@ describe("build", () => {
 
     const { code, stderr } = await runCli(["src/styles.css"], { cwd: dir });
     expect(code).toBe(1);
-    expect(stderr).toContain("styles.css");
+    expect(stderr).toContain(`open '${join("src", "does-not-exist.css")}' at ${join("src", "styles.css")}:1:1`);
+    expect(stderr).not.toContain(dir);
   });
 
   test("parse error: exit 1 with file:line:col", async () => {

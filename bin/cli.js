@@ -64,23 +64,18 @@ async function main() {
     version,
   };
 
-  try {
-    if (values.watch) {
-      // Own signal handling here, not inside watch(). Listeners attach before
-      // watch() runs any awaits, so aborts during prepare() or the initial
-      // rebuild pass are absorbed into the AbortController and exit cleanly
-      // instead of hitting Node's default signal-kill.
-      const controller = new AbortController();
-      process.once("SIGINT", () => controller.abort());
-      process.once("SIGTERM", () => controller.abort());
-      const { watch } = await import("../lib/watch.js");
-      return await watch({ ...options, signal: controller.signal });
-    }
-    return await build(options);
-  } catch (err) {
-    process.stderr.write(`${err.message}\n`);
-    return err.code === 2 ? 2 : 1;
+  if (values.watch) {
+    // Own signal handling here, not inside watch(). Listeners attach before
+    // watch() runs any awaits, so aborts during prepare() or the initial
+    // rebuild pass are absorbed into the AbortController and exit cleanly
+    // instead of hitting Node's default signal-kill.
+    const controller = new AbortController();
+    process.once("SIGINT", () => controller.abort());
+    process.once("SIGTERM", () => controller.abort());
+    const { watch } = await import("../lib/watch.js");
+    return await watch({ ...options, signal: controller.signal });
   }
+  return await build(options);
 }
 
 // A pipe consumer that exits early (e.g. `... | head`) closes the read end;
@@ -92,17 +87,18 @@ for (const stream of [process.stdout, process.stderr]) {
   });
 }
 
-// main() handles all user-facing errors internally and returns a code; this
-// catch is the backstop for unexpected rejections (e.g. a missing or corrupt
-// package.json during the version lookup). Funnel those through the same
-// flush-and-exit path below instead of letting an unhandled rejection kill the
-// process and skip the flush.
+// Per-entry build errors never reach this catch: they are logged as ✗ lines
+// and turned into main()'s return code. What does is a usage error, a failure
+// before any entry was built, or an unexpected rejection (e.g. a missing or
+// corrupt package.json during the version lookup), so it gets the same prefix
+// as bad flags. Funnel it through the same flush-and-exit path below instead
+// of letting an unhandled rejection kill the process and skip the flush.
 let code;
 try {
   code = await main();
 } catch (err) {
   code = err?.code === 2 ? 2 : 1;
-  process.stderr.write(`${err?.message ?? err}\n`);
+  process.stderr.write(`error: ${err?.message ?? err}\n`);
 }
 
 // Flush queued stream writes, then exit hard. process.exit() alone truncates
