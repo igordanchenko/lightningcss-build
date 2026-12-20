@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -59,15 +61,20 @@ afterEach(() => {
   fake.gate = null;
   fake.onBuild = null;
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-async function setup({ silent = true } = {}) {
+async function setup({
+  silent = true,
+  files = { "src/a.css": `.a { color: red; }\n` },
+  patterns = ["src/a.css"],
+} = {}) {
   const dir = await createTmp();
-  await writeFiles(dir, { "src/a.css": `.a { color: red; }\n` });
+  await writeFiles(dir, files);
   const controller = new AbortController();
   const run = () =>
     watch({
-      patterns: ["src/a.css"],
+      patterns,
       inputDir: join(dir, "src"),
       outputDir: join(dir, "dist"),
       cwd: dir,
@@ -76,6 +83,17 @@ async function setup({ silent = true } = {}) {
       signal: controller.signal,
     });
   return { dir, controller, run };
+}
+
+/** Swallows writes to `stream` and collects them; afterEach restores it. */
+function capture(stream, onChunk = () => {}) {
+  let text = "";
+  vi.spyOn(stream, "write").mockImplementation((chunk) => {
+    text += String(chunk);
+    onChunk(text);
+    return true;
+  });
+  return { text: () => text };
 }
 
 describe("watch startup", () => {
@@ -139,6 +157,117 @@ describe("watch startup", () => {
     expect(await readText(dir, "dist/a.css")).toBe(".a{color:#00f}");
   });
 
+  test("an entry deleted before the initial build loses its output and drops out of the summary", async () => {
+    const { dir, controller, run } = await setup({
+      silent: false,
+      files: {
+        "src/a.css": `.a { color: red; }\n`,
+        "src/b.css": `.b { color: blue; }\n`,
+        "dist/b.css": `.b{color:#00f}`,
+      },
+      patterns: ["src/*.css"],
+    });
+    const ready = Promise.withResolvers();
+    const stdout = capture(process.stdout, (text) => {
+      if (text.includes("ready")) ready.resolve();
+    });
+
+    fake.onWatch = async (watcher) => {
+      await rm(join(dir, "src", "b.css"));
+      watcher.emit("unlink", join(dir, "src", "b.css"));
+      watcher.emit("ready");
+    };
+
+    const exitCode = run();
+    await ready.promise;
+    controller.abort();
+    await expect(exitCode).resolves.toBe(0);
+
+    expect(stdout.text()).toContain(`removed ${join("dist", "b.css")}`);
+    expect(stdout.text()).toMatch(/built 1 file in/);
+    expect(existsSync(join(dir, "dist/b.css"))).toBe(false);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+  });
+
+  test("an entry deleted before the watcher is ready, with no unlink event, is removed without an error", async () => {
+    const { dir, controller, run } = await setup({
+      silent: false,
+      files: {
+        "src/a.css": `.a { color: red; }\n`,
+        "src/b.css": `.b { color: blue; }\n`,
+        "dist/b.css": `.b{color:#00f}`,
+      },
+      patterns: ["src/*.css"],
+    });
+    const ready = Promise.withResolvers();
+    const stdout = capture(process.stdout, (text) => {
+      if (text.includes("ready")) ready.resolve();
+    });
+    const stderr = capture(process.stderr);
+
+    // Deleted after prepare() expanded the entries, before the watcher
+    // started tracking it, so chokidar never reports the unlink.
+    fake.onWatch = async (watcher) => {
+      await rm(join(dir, "src", "b.css"));
+      watcher.emit("ready");
+    };
+
+    const exitCode = run();
+    await ready.promise;
+    controller.abort();
+    await expect(exitCode).resolves.toBe(0);
+
+    expect(stderr.text()).not.toContain("✗");
+    expect(stdout.text()).toContain(`removed ${join("dist", "b.css")}`);
+    expect(stdout.text()).toMatch(/built 1 file in/);
+    expect(existsSync(join(dir, "dist/b.css"))).toBe(false);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+  });
+
+  test("an entry deleted right after its partial changed is removed once, without an error", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    const { dir, controller, run } = await setup({
+      silent: false,
+      files: {
+        "src/a.css": `@import "./_p.css";\n`,
+        "src/_p.css": `.p { color: red; }\n`,
+      },
+    });
+    const ready = Promise.withResolvers();
+    const removed = Promise.withResolvers();
+    const stdout = capture(process.stdout, (text) => {
+      if (text.includes("ready")) ready.resolve();
+      if (text.includes("removed")) removed.resolve();
+    });
+    const stderr = capture(process.stderr);
+
+    fake.onWatch = (watcher) => watcher.emit("ready");
+
+    const exitCode = run();
+    await ready.promise;
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+
+    // The partial changes and the entry is deleted, but chokidar reports only
+    // the change before the batch flushes; the unlink comes in a later batch.
+    await writeFiles(dir, { "src/_p.css": `.p { color: blue; }\n` });
+    await rm(join(dir, "src", "a.css"));
+    fake.watcher.emit("change", join(dir, "src", "_p.css"));
+    vi.runAllTimers();
+    await removed.promise;
+
+    // The late unlink's batch starts before the abort, and shutdown waits
+    // for it, so its (silent) handling is part of what the output shows.
+    fake.watcher.emit("unlink", join(dir, "src", "a.css"));
+    vi.runAllTimers();
+    controller.abort();
+    await expect(exitCode).resolves.toBe(0);
+
+    expect(stderr.text()).not.toContain("✗");
+    expect(stdout.text().split(`removed ${join("dist", "a.css")}`)).toHaveLength(2);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(false);
+  });
+
   test("an abort while entries resolve exits without watching or building", async () => {
     const { controller, run } = await setup();
     controller.abort();
@@ -165,7 +294,7 @@ describe("watch startup", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     const { dir, controller, run } = await setup({ silent: false });
-    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stdout = capture(process.stdout);
     const release = Promise.withResolvers();
     const firstBuild = Promise.withResolvers();
 
@@ -185,7 +314,6 @@ describe("watch startup", () => {
 
     expect(fake.log).toEqual(["watch", "build:start", "build:end", "close"]);
     expect(await readText(dir, "dist/a.css")).toBe(".a{color:red}");
-    expect(stdout.mock.calls.map(([chunk]) => String(chunk)).join("")).not.toContain("ready");
-    stdout.mockRestore();
+    expect(stdout.text()).not.toContain("ready");
   });
 });

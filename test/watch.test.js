@@ -299,6 +299,24 @@ describe("watch", () => {
     await watcher.shutdown();
   });
 
+  test("deleting an entry whose build failed removes its output from an earlier run", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/b.css": `@import "./missing.css";\n`,
+      "dist/b.css": `.b{color:#00f}`,
+    });
+
+    const watcher = startWatcher(["src/*.css"], { cwd: dir });
+    await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
+
+    await rm(join(dir, "src/b.css"));
+    await watcher.waitForLine(`removed ${join("dist", "b.css")}`, { timeout: REBUILD_TIMEOUT });
+    expect(existsSync(join(dir, "dist/b.css"))).toBe(false);
+
+    await watcher.shutdown();
+  });
+
   test("deleting an entry removes the output folders it leaves empty, never the output dir", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
