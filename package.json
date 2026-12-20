@@ -12,6 +12,9 @@
   "bin": {
     "lightningcss-build": "bin/cli.js"
   },
+  "exports": {
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin",
     "lib"
