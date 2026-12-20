@@ -163,6 +163,19 @@ describe("build", () => {
     expect(existsSync(join(dir, "a.css"))).toBe(false);
   });
 
+  test.each(["out", "out/css"])("output dir blocked by a file exits 2 (-o %s)", async (outputDir) => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      out: "not a directory\n",
+    });
+
+    const { code, stderr, stdout } = await runCli(["-o", outputDir], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain(`output dir '${join(dir, ...outputDir.split("/"))}' is not a directory`);
+    expect(stdout).toBe("");
+  });
+
   test("literal entry inside output dir exits 2 without overwriting sources", async () => {
     const dir = await createTmp();
     const source = `.evil { color: green; }\n`;

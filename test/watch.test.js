@@ -217,16 +217,16 @@ describe("watch", () => {
     await writeFiles(dir, {
       "src/a.css": `@import "./vars.css";\n.a { color: var(--fg); }\n`,
       "src/vars.css": `:root { --fg: #111; }\n`,
-      // The output path is a plain file, so the bundle succeeds but the write
-      // fails — the entry's dep graph must survive that.
-      dist: `not a directory\n`,
+      // A directory sits at the output path, so the bundle succeeds but the
+      // write fails — the entry's dep graph must survive that.
+      "dist/a.css/keep": "",
     });
 
     const watcher = startWatcher(["src/a.css"], { cwd: dir });
     await watcher.waitFor((_, err) => err.includes("✗"), { timeout: INITIAL_TIMEOUT });
     await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
 
-    await rm(join(dir, "dist"));
+    await rm(join(dir, "dist", "a.css"), { recursive: true });
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/vars.css"), `:root { --fg: #333; }\n`);
