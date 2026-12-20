@@ -299,6 +299,35 @@ describe("watch", () => {
     await watcher.shutdown();
   });
 
+  test("deleting an entry removes the output folders it leaves empty, never the output dir", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/sub/c.css": `.c { color: red; }\n`,
+      "src/sub/deep/b.css": `.b { color: red; }\n`,
+    });
+
+    const watcher = startWatcher(["src/**/*.css"], { cwd: dir });
+    await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
+
+    const removed = async (file) => {
+      await rm(join(dir, "src", file));
+      await watcher.waitForLine(`removed ${join("dist", file)}`, { timeout: REBUILD_TIMEOUT });
+    };
+
+    await removed(join("sub", "deep", "b.css"));
+    expect(existsSync(join(dir, "dist/sub/deep"))).toBe(false);
+    expect(existsSync(join(dir, "dist/sub/c.css"))).toBe(true);
+
+    await removed(join("sub", "c.css"));
+    expect(existsSync(join(dir, "dist/sub"))).toBe(false);
+
+    await removed("a.css");
+    expect(existsSync(join(dir, "dist"))).toBe(true);
+
+    await watcher.shutdown();
+  });
+
   test("deleted entry re-enters the watch set when recreated", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
