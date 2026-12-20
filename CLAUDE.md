@@ -161,11 +161,15 @@ emitted **and** inlined. The test suite pins this behavior.
 
 Tests spawn the real CLI via `child_process.spawn` against `bin/cli.js` in a
 temp dir (see `test/helpers.js`). This is intentional — it exercises `argv`
-parsing, exit codes, and stderr formatting. Watch tests use `startWatcher` which
-exposes a `waitFor(predicate)` on accumulated stdout/stderr; prefer that over
-`sleep`. On macOS, temp dirs must be passed through `realpath` (done in
-`createTmp`) because `/tmp` is a symlink to `/private/tmp` and path comparisons
-would otherwise fail the "not under input dir" check.
+parsing, exit codes, and stderr formatting. The exception is a race or failure
+that can't be reproduced from outside the process: then mock chokidar and run
+`watch()` directly (`test/watch-shutdown.test.js`, `test/watch-startup.test.js`)
+so each step happens in an order the test controls — never rely on timing. Watch
+tests use `startWatcher` which exposes a `waitFor(predicate)` on accumulated
+stdout/stderr; prefer that over `sleep`. On macOS, temp dirs must be passed
+through `realpath` (done in `createTmp`) because `/tmp` is a symlink to
+`/private/tmp` and path comparisons would otherwise fail the "not under input
+dir" check.
 
 CI runs the full matrix on Linux, macOS, and Windows. The SIGINT exit-code test
 is skipped on Windows because `child.kill("SIGINT")` from Node doesn't deliver a
