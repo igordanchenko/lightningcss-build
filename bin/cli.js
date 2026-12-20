@@ -55,10 +55,9 @@ async function main() {
     return 0;
   }
 
-  const patterns = positionals.length > 0 ? positionals : [`${values["input-dir"]}/*.css`];
-
   const options = {
-    patterns,
+    // Empty means the default <input-dir>/*.css, which resolveEntries globs.
+    patterns: positionals,
     inputDir: resolve(values["input-dir"]),
     outputDir: resolve(values["output-dir"]),
     silent: values.silent,

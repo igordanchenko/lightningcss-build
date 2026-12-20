@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { mkdir, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
@@ -114,8 +114,98 @@ describe("build", () => {
 
     const { code, stderr } = await runCli(["-i", "src", "-o", "src", "src/a.css"], { cwd: dir });
     expect(code).toBe(2);
-    expect(stderr).toContain("would be overwritten by its own output");
+    expect(stderr).toContain("input dir and output dir must differ");
     expect(await readText(dir, "src/a.css")).toBe(source);
+  });
+
+  test("symlinked output dir: globs don't re-ingest it, logs keep the given spelling", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "proj/src/a.css": `.a { color: red; }\n`,
+      "shared/dist/.keep": "",
+    });
+    const proj = join(dir, "proj");
+    await symlink(join(dir, "shared", "dist"), join(proj, "dist"), "junction");
+
+    for (let run = 0; run < 2; run += 1) {
+      const { code, stdout } = await runCli(["-i", ".", "**/*.css"], { cwd: proj });
+      expect(code).toBe(0);
+      expect(stdout).toContain(`→ ${join("dist", "src", "a.css")}`);
+    }
+    expect(existsSync(join(dir, "shared/dist/src/a.css"))).toBe(true);
+    expect(existsSync(join(dir, "shared/dist/dist"))).toBe(false);
+  });
+
+  test("symlinked entry builds under its own path, even when its target is outside inputDir", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "other/x.css": `.x { color: red; }\n`,
+    });
+    await mkdir(join(dir, "src"));
+    await symlink(join(dir, "other", "x.css"), join(dir, "src", "x.css"));
+
+    for (const args of [["src/x.css"], ["src/*.css"]]) {
+      const { code } = await runCli(args, { cwd: dir });
+      expect(code).toBe(0);
+      expect(await readText(dir, "dist/x.css")).toContain(".x{color:red}");
+    }
+  });
+
+  test("input dir inside output dir exits 2", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["-i", "src", "-o", "."], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain("must not be inside output dir");
+    expect(existsSync(join(dir, "a.css"))).toBe(false);
+  });
+
+  test("literal entry inside output dir exits 2 without overwriting sources", async () => {
+    const dir = await createTmp();
+    const source = `.evil { color: green; }\n`;
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/out/a.css": source,
+    });
+
+    const { code, stderr } = await runCli(["-i", "src", "-o", "src/out", "src/out/a.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain("is inside output dir");
+    expect(await readText(dir, "src/out/a.css")).toBe(source);
+  });
+
+  test("globs skip the output dir and node_modules, so rebuilds don't nest outputs", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "a.css": `.a { color: red; }\n`,
+      "src1/b.css": `.b { color: blue; }\n`,
+      "node_modules/pkg/x.css": `.x { color: red; }\n`,
+    });
+
+    for (let run = 0; run < 2; run += 1) {
+      const { code } = await runCli(["-i", ".", "**/*.css"], { cwd: dir });
+      expect(code).toBe(0);
+    }
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/src1/b.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/dist"))).toBe(false);
+    expect(existsSync(join(dir, "dist/node_modules"))).toBe(false);
+  });
+
+  test("a glob into a dot-folder of the output dir matches nothing there", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "dist/.vite/v.css": `.v { color: red; }\n`,
+      "src/s.css": `.s { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["-i", ".", "-o", "dist", "dist/.vite/*.css", "src/*.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain("no files matched 'dist/.vite/*.css'");
+    expect(existsSync(join(dir, "dist/dist"))).toBe(false);
   });
 
   test("@import-only partials are not emitted as standalone outputs", async () => {
@@ -217,30 +307,174 @@ describe("build", () => {
     expect(stderr).toMatch(/styles\.css.*:\d+:\d+/);
   });
 
-  test("unmatched glob: warning to stderr, other entries still build", async () => {
+  test("one unmatched glob among several: exit 2, nothing built", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `.a { color: red; }\n`,
     });
 
-    const { code, stderr } = await runCli(["src/a.css", "src/nope/*.css"], {
+    const { code, stderr } = await runCli(["src/a.css", "src/nope/*.css", "src/zip/*.css"], {
       cwd: dir,
     });
-    expect(code).toBe(0);
-    expect(stderr).toContain(`no files matched 'src/nope/*.css'`);
-    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    expect(code).toBe(2);
+    expect(stderr).toContain(`no files matched 'src/nope/*.css', 'src/zip/*.css'`);
+    expect(existsSync(join(dir, "dist"))).toBe(false);
   });
 
-  test("all unmatched globs: exit 2", async () => {
+  test("missing literal entry exits 2", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `.a { color: red; }\n`,
     });
 
-    const { code, stderr } = await runCli(["src/nope/*.css"], { cwd: dir });
+    const { code, stderr } = await runCli(["src/a.css", "src/mian.css"], { cwd: dir });
     expect(code).toBe(2);
-    expect(stderr).toContain("no files matched");
+    expect(stderr).toContain(`entry 'src/mian.css' does not exist`);
+    expect(existsSync(join(dir, "dist"))).toBe(false);
   });
+
+  test("directory as literal entry exits 2", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/themes/dark.css": `.dark { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/themes"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain(`entry 'src/themes' is not a file`);
+  });
+
+  test.each([[["!src/_*.css"]], [["src/**/*.css", "!src/**/_*.css"]]])(
+    "exclusion patterns are unsupported and exit 2 (%j)",
+    async (args) => {
+      const dir = await createTmp();
+      await writeFiles(dir, {
+        "src/a.css": `.a { color: red; }\n`,
+        "src/_vars.css": `:root { --fg: #111; }\n`,
+      });
+
+      const { code, stderr } = await runCli(args, { cwd: dir });
+      expect(code).toBe(2);
+      expect(stderr).toContain("exclusion patterns are not supported");
+      expect(existsSync(join(dir, "dist"))).toBe(false);
+    },
+  );
+
+  test("a [!_] glob skips partials at any depth", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `@import "./sub/_vars.css";\n.a { color: var(--fg); }\n`,
+      "src/_mixins.css": `.m { color: red; }\n`,
+      "src/sub/b.css": `.b { color: red; }\n`,
+      "src/sub/_vars.css": `:root { --fg: #111; }\n`,
+    });
+
+    const { code } = await runCli(["src/**/[!_]*.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/sub/b.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/_mixins.css"))).toBe(false);
+    expect(existsSync(join(dir, "dist/sub/_vars.css"))).toBe(false);
+  });
+
+  test("existing file whose path contains glob syntax is used as-is", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "app/(marketing)/page.css": `.m { color: red; }\n`,
+      "app/[slug]/page.css": `.s { color: red; }\n`,
+    });
+
+    const { code } = await runCli(["-i", "app", "app/(marketing)/page.css", "app/[slug]/page.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(existsSync(join(dir, "dist/(marketing)/page.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/[slug]/page.css"))).toBe(true);
+  });
+
+  test("!(…) extglob is a positive pattern, not an exclusion", async () => {
+    const dir = await createTmp();
+    // Read as an exclusion, the argument would leave only the default
+    // `./*.css` (a.css) — so the outputs tell the two readings apart.
+    await writeFiles(dir, {
+      "a.css": `.a { color: red; }\n`,
+      "theme.pcss": `.t { color: red; }\n`,
+      "_vars.pcss": `:root { --fg: #111; }\n`,
+    });
+
+    const { code } = await runCli(["-i", ".", "!(_)*.pcss"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(existsSync(join(dir, "dist/theme.pcss"))).toBe(true);
+    expect(existsSync(join(dir, "dist/_vars.pcss"))).toBe(false);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(false);
+  });
+
+  test("a glob that names node_modules still matches nothing inside it", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "node_modules/theme/a.css": `.a { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["-i", ".", "node_modules/theme/*.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain("no files matched 'node_modules/theme/*.css'");
+  });
+
+  test("literal entry inside node_modules exits 2", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "node_modules/theme/a.css": `.a { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["-i", ".", "node_modules/theme/a.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain("@import it from an entry instead");
+  });
+
+  test("globs skip node_modules below a dot-folder and below an input dir inside node_modules", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      ".storybook/preview.css": `.p { color: red; }\n`,
+      ".storybook/node_modules/pkg/x.css": `.x { color: red; }\n`,
+      "node_modules/theme/src/s.css": `.s { color: red; }\n`,
+      "node_modules/theme/src/node_modules/dep/d.css": `.d { color: red; }\n`,
+    });
+
+    expect((await runCli(["-i", ".", ".storybook/**/*.css"], { cwd: dir })).code).toBe(0);
+    expect(existsSync(join(dir, "dist/.storybook/preview.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/.storybook/node_modules"))).toBe(false);
+
+    // pnpm-style links in node_modules are skipped by where they sit, whether
+    // the target is outside inputDir or elsewhere inside it.
+    const store = await createTmp();
+    await writeFiles(store, { "pkg/y.css": `.y { color: red; }\n` });
+    await writeFiles(dir, { "vendor/pkg/z.css": `.z { color: red; }\n` });
+    await symlink(join(store, "pkg"), join(dir, ".storybook", "node_modules", "outside"), "junction");
+    await symlink(join(dir, "vendor", "pkg"), join(dir, ".storybook", "node_modules", "inside"), "junction");
+    const linked = await runCli(["-i", ".", ".storybook/**/*.css"], { cwd: dir });
+    expect(linked.stderr).toBe("");
+    expect(linked.code).toBe(0);
+    expect(existsSync(join(dir, "dist/vendor"))).toBe(false);
+
+    const inputDir = join("node_modules", "theme", "src");
+    expect((await runCli(["-i", inputDir, "-o", "out", "node_modules/theme/src/**/*.css"], { cwd: dir })).code).toBe(0);
+    expect(existsSync(join(dir, "out/s.css"))).toBe(true);
+    expect(existsSync(join(dir, "out/node_modules"))).toBe(false);
+  });
+
+  // Glob syntax in the dir name must match literally; a dir under
+  // node_modules must not trip the node_modules skip.
+  test.each([["lib"], ["app(v2)/src"], ["node_modules/theme/src"]])(
+    "default pattern works with input dir %s",
+    async (inputDir) => {
+      const dir = await createTmp();
+      await writeFiles(dir, {
+        [`${inputDir}/a.css`]: `.a { color: red; }\n`,
+      });
+
+      const { code } = await runCli(["-i", join(...inputDir.split("/"))], { cwd: dir });
+      expect(code).toBe(0);
+      expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    },
+  );
 
   test("no entries: defaults to <input-dir>/*.css", async () => {
     const dir = await createTmp();
@@ -253,17 +487,6 @@ describe("build", () => {
     expect(code).toBe(0);
     expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
     expect(existsSync(join(dir, "dist/nested/b.css"))).toBe(false);
-  });
-
-  test("no entries with custom -i: defaults to <input-dir>/*.css", async () => {
-    const dir = await createTmp();
-    await writeFiles(dir, {
-      "lib/a.css": `.a { color: red; }\n`,
-    });
-
-    const { code } = await runCli(["-i", "lib"], { cwd: dir });
-    expect(code).toBe(0);
-    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
   });
 
   test("--output-dir writes outputs to a custom directory, structure preserved", async () => {

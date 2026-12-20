@@ -39,9 +39,51 @@ error, `2` usage error. The CLI preserves these by inspecting `err.code`;
 Don't throw bare errors for usage-style problems — use `usageError`.
 
 `lib/prepare.js` is the shared front-end for both one-shot build and watch: it
-validates `inputDir`, resolves browserslist targets, expands entry patterns (via
-`tinyglobby`), and asserts every resolved entry lives under `inputDir`. Both
+validates the dirs (`inputDir` must exist and must not be `outputDir` or sit
+inside it), resolves browserslist targets, and expands entry patterns (via
+`tinyglobby`), checking every resolved entry's location (see below). Both
 `build` and `watch` call it once at startup.
+
+Entry resolution rules (`lib/resolve.js`), all load-bearing for 2.0:
+
+- **Paths are compared as written** (`path.resolve()` spellings). Never add
+  `realpath` or case folding to these checks. Aliases of the input/output dirs
+  (letter case on macOS, symlinks between them, Windows subst drives / short
+  names) are documented as unsupported, and a symlinked entry builds under its
+  own path. An earlier draft compared real paths; every place that then had to
+  translate between real and written spellings (chokidar keys, a symlinked
+  `outputDir`, pnpm links in `node_modules`) produced new edge cases. The checks
+  catch layout mistakes, not every alias.
+- Every argument must contribute an entry: an unmatched glob, or a literal path
+  that's missing or not a file, is a `usageError` — never a warning. CI must not
+  pass with silently missing outputs. Patterns are globbed one at a time so
+  unmatched ones can be named.
+- An argument naming an existing path is literal even if it has glob syntax
+  (Next.js `(group)` / `[slug]` paths); only otherwise is it a glob. Don't
+  switch to requiring escapes: they can't survive Windows backslash
+  normalization, and shell-expanded paths arrive unescaped.
+- `!pattern` exclusions (but not `!(…)` extglobs, matching tinyglobby's split)
+  are a `usageError` — deliberately unsupported in 2.0 and documented;
+  `[!_]*.css`-style globs cover the use case. Rejecting them keeps the syntax
+  reserved, so adding them later (as `ignore` for each positive glob) isn't
+  breaking.
+- No arguments → the default `*.css` globbed with `cwd: inputDir`, so glob
+  syntax in the dir name (`app(v2)`) stays literal.
+- `exclusionReason(path, inputDir, outputDir)` is the one rule for where entries
+  can't live: inside `outputDir` (so `-i .` rebuilds don't re-ingest `dist/`),
+  or in `SKIPPED_DIRS` (`node_modules`, `.git`) _below `inputDir`_ — anchored
+  there, so an `inputDir` inside `node_modules` works. A glob match there is
+  skipped, a literal path is a usage error (no "pattern names the folder"
+  exemption — package CSS comes in via `@import`), and chokidar's `ignored` uses
+  it too. Don't re-encode the rule elsewhere. The glob `ignore` patterns only
+  prune the walk (a `**` ignore can't cross dot-folders under `dot: false`);
+  `exclusionReason` on each match decides.
+- Any entry outside `inputDir` is a usage error. The check also rejects a
+  differently cased spelling on Windows (where `relative()` ignores case),
+  because watch-state keys must match chokidar's `inputDir`-prefixed paths.
+- An output overwriting a _partial_ that lives in `outputDir` but is imported
+  from outside it is deliberately left as user error. Output writes get **no**
+  symlink checks: symlinks _inside_ `outputDir` are unsupported and documented.
 
 `lib/build.js#buildEntry` is the single build primitive. It calls `bundleAsync`
 with a custom `resolver.read` that records every file lightningcss reads into a
@@ -79,9 +121,13 @@ editing:
   is dropped on unlink, but the path stays in `entrySet` and re-enters the watch
   set on the next add/change event.
 - **External deps** (files `@import`-ed from outside `inputDir`) are bundled
-  normally but **not watched** — `chokidar` only watches `inputDir`. Editing an
-  external partial does not trigger a rebuild; the user re-saves the importer.
-  This is documented in the README.
+  normally but **not watched** — `chokidar` only watches `inputDir`, minus
+  `outputDir`, `node_modules`, and `.git` (matched on segments below
+  `inputDir`); no entry can live there. That deliberately includes @import
+  dependencies inside those folders (a package's CSS in `node_modules` under
+  `-i .`): edits there, or a missing import appearing after `npm install`, don't
+  trigger a rebuild — the user re-saves the importer. This is documented in the
+  README.
 - **Debouncing**: chokidar runs without `awaitWriteFinish`. chokidar 6 still
   throttles `change` events per path for 50ms, but replays the newest differing
   change when the window closes (chokidar 5 silently dropped it — the bug behind
@@ -119,7 +165,7 @@ parsing, exit codes, and stderr formatting. Watch tests use `startWatcher` which
 exposes a `waitFor(predicate)` on accumulated stdout/stderr; prefer that over
 `sleep`. On macOS, temp dirs must be passed through `realpath` (done in
 `createTmp`) because `/tmp` is a symlink to `/private/tmp` and path comparisons
-would otherwise fail the `assertEntriesUnderInputDir` check.
+would otherwise fail the "not under input dir" check.
 
 CI runs the full matrix on Linux, macOS, and Windows. The SIGINT exit-code test
 is skipped on Windows because `child.kill("SIGINT")` from Node doesn't deliver a
@@ -134,8 +180,8 @@ is not under dir Y" or "glob never matches anything":
 
 - **`path.resolve()` / `path.relative()`** — return native separators
   (backslashes on Windows). This is the canonical form for state-map keys,
-  `inputDir` comparisons, logger relativization, and
-  `assertEntriesUnderInputDir`.
+  `inputDir` comparisons, logger relativization, and the "not under input dir"
+  check.
 - **`tinyglobby`** — expects **forward slashes** in patterns (backslash is an
   escape character) and returns absolute paths with forward slashes even on
   Windows. `lib/resolve.js` converts at both boundaries: incoming patterns get

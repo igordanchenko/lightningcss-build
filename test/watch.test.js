@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
@@ -287,6 +287,28 @@ describe("watch", () => {
       timeout: REBUILD_TIMEOUT,
     });
     expect(await readText(dir, "dist/a.css")).toContain("#00f");
+
+    await watcher.shutdown();
+  });
+
+  test("symlinked output dir inside inputDir is not watched", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      // An @import from the output dir makes a watched change there observable.
+      "proj/src/a.css": `@import "../dist/tokens.css";\n.a { color: var(--fg); }\n`,
+      "shared/dist/tokens.css": `:root { --fg: red; }\n`,
+    });
+    const proj = join(dir, "proj");
+    // "junction" lets Windows create it without admin rights; ignored elsewhere.
+    await symlink(join(dir, "shared", "dist"), join(proj, "dist"), "junction");
+
+    const watcher = startWatcher(["-i", ".", "src/a.css"], { cwd: proj });
+    await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
+
+    const before = watcher.stdout.length;
+    await writeFile(join(dir, "shared/dist/tokens.css"), `:root { --fg: blue; }\n`);
+    await sleep(300);
+    expect(watcher.stdout.slice(before)).toBe("");
 
     await watcher.shutdown();
   });

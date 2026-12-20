@@ -69,6 +69,38 @@ error. Output mirrors the layout beneath it: each entry (or each file matched by
 an entry glob) produces its own file at
 `<output-dir>/<relative-path-from-input-dir>`.
 
+Every entry argument must resolve to something: a glob that matches no files, or
+a file path that doesn't exist or isn't a file, is a usage error (exit `2`).
+
+An argument that names an existing file is used as-is, even if its name contains
+glob characters (e.g. `app/(marketing)/page.css`); anything else is treated as a
+glob.
+
+Exclusion patterns (`!pattern`) are not supported and exit `2`. Write a glob
+that skips the files instead — `"src/**/[!_]*.css"` builds everything except
+`_`-prefixed partials. Extglobs such as `"!(_*).css"` are ordinary patterns and
+work.
+
+Globs skip the output directory, so `-i . "**/*.css"` doesn't pick up the
+previous build's output. Entries can't live in `node_modules` or `.git` folders
+inside the input directory: globs skip them, and naming a file there is a usage
+error. To build CSS from a package, `@import` it from one of your entries. Other
+folders are not skipped: with `-i .`, scope your globs to your source folders
+(`"src/**/*.css"`) rather than `"**/*.css"`, which would also build stylesheets
+in folders such as `coverage/` or `storybook-static/`.
+
+The input directory must not be the output directory or sit inside it, and no
+entry may live inside the output directory, so outputs can't overwrite entries
+or be picked up as entries by the next build.
+
+These checks compare paths as written: they don't follow symlinks or ignore
+letter case. Two spellings of the same folder are not detected and not supported
+— for example `-i src -o Src` on a case-insensitive file system, an output
+directory that is a symlink to (or into) the input directory, or the reverse.
+Symlinks _inside_ the output directory are not supported either: outputs are
+written straight through them, so a link pointing back into the sources would
+overwrite them. A symlinked entry is built under its own path, not its target's.
+
 Entries are never combined — `N` entries resolve to `N` outputs. Bundling refers
 to inlining each entry's `@import`s into that entry's output, not to merging
 entries with each other.
@@ -123,6 +155,31 @@ into its importer.
 → `styles/index.css` writes to `build/css/index.css`;\
 `styles/components/button.css` writes to `build/css/components/button.css`.
 
+**Excluding partials.** Build every stylesheet in the tree except `_`-prefixed
+partials:
+
+```json
+{
+  "scripts": {
+    "build:css": "lightningcss-build \"src/**/[!_]*.css\""
+  }
+}
+```
+
+**Multiple source roots.** Component styles under `components/` and themes under
+`themes/`, output to `dist/`:
+
+```json
+{
+  "scripts": {
+    "build:css": "lightningcss-build -i . \"components/*.css\" \"themes/*.css\""
+  }
+}
+```
+
+→ `components/button.css` writes to `dist/components/button.css`;\
+`themes/dark.css` writes to `dist/themes/dark.css`.
+
 **Watch mode.** Re-run on change, scoped to the affected entries:
 
 ```json
@@ -135,9 +192,12 @@ into its importer.
 
 `Ctrl+C` (SIGINT) or `SIGTERM` shuts the watcher down cleanly.
 
-Only files under `--input-dir` are watched. `@import`s may still reference files
-outside it (they are bundled normally), but changes to those external files do
-not trigger a rebuild — re-save the importing entry to pick them up.
+Only files under `--input-dir` are watched, excluding the output directory and
+`node_modules` / `.git` folders inside it. `@import`s may still reference files
+outside the watched set — e.g. a package's CSS under `node_modules` — and they
+are bundled normally, but changes to them do not trigger a rebuild, and a
+missing import there that appears later (e.g. after `npm install`) is not picked
+up. Re-save the importing entry, or restart, to pick them up.
 
 The set of entries is fixed at startup. Creating a new file that matches an
 entry glob does not add it to the watch set; restart `lightningcss-build` to
@@ -167,11 +227,11 @@ There is no `--targets` flag. If you need a different query per build, set the
 
 ## Exit codes
 
-| Code | Meaning                                                                |
-| ---- | ---------------------------------------------------------------------- |
-| `0`  | Build succeeded                                                        |
-| `1`  | Build error (parse error, missing `@import`, etc.)                     |
-| `2`  | Usage error (no entries, unknown flag, or entry outside `--input-dir`) |
+| Code | Meaning                                                             |
+| ---- | ------------------------------------------------------------------- |
+| `0`  | Build succeeded                                                     |
+| `1`  | Build error (parse error, missing `@import`, etc.)                  |
+| `2`  | Usage error (unmatched glob, missing entry, bad dirs, unknown flag) |
 
 In watch mode, build errors stay scoped to the failing entry — previous good
 outputs are preserved, the watcher keeps running, and the error is logged as
