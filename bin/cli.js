@@ -107,10 +107,10 @@ try {
 
 // Flush queued stream writes, then exit hard. process.exit() alone truncates
 // piped output; plain exitCode + natural loop drain preserves it but leaves
-// the exit hostage to leaked handles (chokidar's awaitWriteFinish poll timers
-// survive close() and keep the loop alive while a watched file is written to).
-// The write callbacks fire once each stream's buffer has drained — or
-// immediately if the stream already errored — so this gets both.
+// the exit hostage to any handle still open, such as a timer or file watcher
+// that a dependency doesn't release on close(). The write callbacks fire once
+// each stream's buffer has drained — or immediately if the stream already
+// errored — so this gets both.
 let pendingFlushes = 2;
 function exitWhenFlushed() {
   if (--pendingFlushes === 0) process.exit(code);

@@ -199,6 +199,11 @@ are bundled normally, but changes to them do not trigger a rebuild, and a
 missing import there that appears later (e.g. after `npm install`) is not picked
 up. Re-save the importing entry, or restart, to pick them up.
 
+On a case-insensitive file system (the macOS and Windows default), an `@import`
+whose letter case differs from the file name — `@import "Theme.css"` for
+`theme.css` — builds fine, but changes to that file don't trigger a rebuild of
+the importer. Match the file name's case in your `@import`s.
+
 The set of entries is fixed at startup. Creating a new file that matches an
 entry glob does not add it to the watch set; restart `lightningcss-build` to
 pick up new entries. Deleting an entry removes its output; recreating the same
@@ -221,6 +226,13 @@ Example `package.json`:
   "browserslist": ["> 0.25%", "last 2 versions", "not dead"]
 }
 ```
+
+The config is looked up from the current working directory and its parents, not
+from `--input-dir`. In a monorepo, run the command from the package's folder
+(e.g. through the package's own npm script) so the package's config applies;
+running it from the repo root with `-i packages/foo/src` uses the root's config.
+Targets are resolved once at startup, so in watch mode a config change takes
+effect only after a restart.
 
 There is no `--targets` flag. If you need a different query per build, set the
 `BROWSERSLIST` env var inline or switch configs with `BROWSERSLIST_ENV`.
