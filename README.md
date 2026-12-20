@@ -17,29 +17,28 @@ An opinionated CSS bundler for libraries, built on the
 ## Overview
 
 `lightningcss-build` adds the three things `lightningcss-cli` does not support —
-**glob entry patterns**, **watch mode**, and **preserving your source layout in
-the output** — on top of always-bundle, always-minify, and
-always-target-browserslist defaults. One command replaces ad hoc combinations of
-`lightningcss`, `npm-run-all`, and custom watcher scripts.
+**glob entry patterns**, **watch mode**, and **output that mirrors your source
+layout**. One command replaces ad hoc combinations of `lightningcss`,
+`npm-run-all`, and custom watcher scripts.
 
-It always:
+Every build:
 
-- Minifies the output.
-- Bundles `@import`s into each entry.
-- Targets the project's
-  [`browserslist`](https://github.com/browserslist/browserslist) config (or
-  browserslist's defaults if none is present).
-- Preserves source directory structure in the output.
-- Expands glob patterns consistently across shells (macOS, Linux, and Windows),
-  so quoting your patterns behaves the same everywhere.
+- minifies the output
+- inlines each entry's `@import`s into that entry's output
+- targets the project's
+  [Browserslist](https://github.com/browserslist/browserslist) config (or
+  Browserslist's defaults if there is none)
+- mirrors the source directory structure in the output directory
+- expands glob patterns itself, so quoted patterns behave the same in every
+  shell on macOS, Linux, and Windows
 
-In watch mode, it rebuilds only the entries affected by a change — editing a
-shared `@import` partial rebuilds only the entries that import it.
+In watch mode, it rebuilds only the entries a change affects — editing a shared
+`@import` partial rebuilds only the entries that import it.
 
 ## Install
 
 ```sh
-npm install --save-dev lightningcss-build
+npm install -D lightningcss-build
 ```
 
 Requires **Node 22+**.
@@ -50,11 +49,6 @@ Requires **Node 22+**.
 lightningcss-build [options] [entries...]
 ```
 
-Each entry is a file path or a glob pattern (resolved relative to the current
-working directory). If no entries are specified, it defaults to
-`<input-dir>/*.css` — top-level `.css` files in the source root, which is a
-common case for libraries.
-
 | Option                   | Default | Description               |
 | ------------------------ | ------- | ------------------------- |
 | `-i, --input-dir <dir>`  | `src`   | Source root               |
@@ -64,51 +58,17 @@ common case for libraries.
 | `-v, --version`          | —       | Show version              |
 | `-h, --help`             | —       | Show help                 |
 
-Every resolved entry must live under `--input-dir` — anything outside is a hard
-error. Output mirrors the layout beneath it: each entry (or each file matched by
-an entry glob) produces its own file at
-`<output-dir>/<relative-path-from-input-dir>`.
+Each entry is a file path or a glob pattern, resolved relative to the current
+working directory. With no entries, it builds `<input-dir>/*.css` — the
+top-level `.css` files in the source root, a common layout for libraries.
 
-Every entry argument must resolve to something: a glob that matches no files, or
-a file path that doesn't exist or isn't a file, is a usage error (exit `2`).
+Each entry (or each file an entry glob matches) produces its own output at
+`<output-dir>/<path-relative-to-input-dir>`. See
+[Entries and outputs](#entries-and-outputs) for the full rules.
 
-An argument that names an existing file is used as-is, even if its name contains
-glob characters (e.g. `app/(marketing)/page.css`); anything else is treated as a
-glob.
-
-Exclusion patterns (`!pattern`) are not supported and exit `2`. Write a glob
-that skips the files instead — `"src/**/[!_]*.css"` builds everything except
-`_`-prefixed partials. Extglobs such as `"!(_*).css"` are ordinary patterns and
-work.
-
-Globs skip the output directory, so `-i . "**/*.css"` doesn't pick up the
-previous build's output. Entries can't live in `node_modules` or `.git` folders
-inside the input directory: globs skip them, and naming a file there is a usage
-error. To build CSS from a package, `@import` it from one of your entries. Other
-folders are not skipped: with `-i .`, scope your globs to your source folders
-(`"src/**/*.css"`) rather than `"**/*.css"`, which would also build stylesheets
-in folders such as `coverage/` or `storybook-static/`.
-
-The input directory must not be the output directory or sit inside it, and no
-entry may live inside the output directory, so outputs can't overwrite entries
-or be picked up as entries by the next build.
-
-These checks compare paths as written: they don't follow symlinks or ignore
-letter case. Two spellings of the same folder are not detected and not supported
-— for example `-i src -o Src` on a case-insensitive file system, an output
-directory that is a symlink to (or into) the input directory, or the reverse.
-Symlinks _inside_ the output directory are not supported either: outputs are
-written straight through them, so a link pointing back into the sources would
-overwrite them. A symlinked entry is built under its own path, not its target's.
-
-Entries are never combined — `N` entries resolve to `N` outputs. Bundling refers
-to inlining each entry's `@import`s into that entry's output, not to merging
-entries with each other.
-
-Files reached only via `@import` (not listed as entries) are inlined into the
-importer and never emitted as standalone outputs. A file that is both listed as
-an entry _and_ `@import`ed by another entry is emitted standalone _and_ inlined
-into its importer.
+> **Quote your globs.** Without quotes, some shells expand globs themselves, and
+> inconsistently — `sh` does not understand `**`. Quoting hands expansion to
+> `lightningcss-build`, which behaves identically on macOS, Linux, and Windows.
 
 ## Examples
 
@@ -122,9 +82,9 @@ into its importer.
 }
 ```
 
-→ each `src/*.css` writes to `dist/`.
+→ each `src/*.css` file is written to `dist/`.
 
-**Glob over a tree.** Multiple stylesheets in a nested source tree:
+**Glob over a tree.** Stylesheets throughout a nested source tree:
 
 ```json
 {
@@ -134,28 +94,9 @@ into its importer.
 }
 ```
 
-→ writes one output per matched file, preserving the directory layout.
+→ one output per matched file, preserving the directory layout.
 
-> **Quote your globs.** Without quotes, some shells expand globs themselves (and
-> inconsistently — `sh` does not understand `**`). Quoting delegates expansion
-> to `lightningcss-build`, which behaves identically across macOS, Linux, and
-> Windows.
-
-**Custom input and output directories.** Stylesheets under `styles/`, output to
-`build/css/`:
-
-```json
-{
-  "scripts": {
-    "build:css": "lightningcss-build -i styles -o build/css \"styles/**/*.css\""
-  }
-}
-```
-
-→ `styles/index.css` writes to `build/css/index.css`;\
-`styles/components/button.css` writes to `build/css/components/button.css`.
-
-**Excluding partials.** Build every stylesheet in the tree except `_`-prefixed
+**Excluding partials.** Every stylesheet in the tree except `_`-prefixed
 partials:
 
 ```json
@@ -166,8 +107,22 @@ partials:
 }
 ```
 
+**Custom input and output directories.** Stylesheets under `styles/`, written to
+`build/css/`:
+
+```json
+{
+  "scripts": {
+    "build:css": "lightningcss-build -i styles -o build/css \"styles/**/*.css\""
+  }
+}
+```
+
+→ `styles/index.css` is written to `build/css/index.css`;\
+`styles/components/button.css` is written to `build/css/components/button.css`.
+
 **Multiple source roots.** Component styles under `components/` and themes under
-`themes/`, output to `dist/`:
+`themes/`, written to `dist/`:
 
 ```json
 {
@@ -177,10 +132,10 @@ partials:
 }
 ```
 
-→ `components/button.css` writes to `dist/components/button.css`;\
-`themes/dark.css` writes to `dist/themes/dark.css`.
+→ `components/button.css` is written to `dist/components/button.css`;\
+`themes/dark.css` is written to `dist/themes/dark.css`.
 
-**Watch mode.** Re-run on change, scoped to the affected entries:
+**Watch mode.** Rebuild on change, scoped to the affected entries:
 
 ```json
 {
@@ -190,13 +145,84 @@ partials:
 }
 ```
 
-`Ctrl+C` (SIGINT) or `SIGTERM` shuts the watcher down cleanly.
+See [Watch mode](#watch-mode) for details.
+
+## Entries and outputs
+
+### Entries vs. partials
+
+Entries are never combined: `N` entries produce `N` outputs. "Bundling" means
+inlining each entry's `@import`s into that entry's output, not merging entries
+with each other.
+
+A file reached only via `@import` (not listed as an entry) is a partial: it is
+inlined into its importer and never written on its own. A file that is both an
+entry _and_ `@import`ed by another entry is written on its own _and_ inlined
+into its importer.
+
+### Resolving entry arguments
+
+- An argument that names an existing file is used as-is, even if its name
+  contains glob characters (e.g. `app/(marketing)/page.css`). Anything else is
+  treated as a glob.
+- Every argument must resolve to something. A glob that matches no files, or a
+  file path that doesn't exist or isn't a file, is a usage error (exit `2`).
+- Exclusion patterns (`!pattern`) are not supported and exit `2`. Write a glob
+  that skips the files instead — `"src/**/[!_]*.css"` builds everything except
+  `_`-prefixed partials. Extglobs such as `"!(_*).css"` are ordinary patterns
+  and work.
+
+### Where entries can live
+
+- Every entry must live under `--input-dir`; anything outside it is a usage
+  error.
+- No entry may live inside the output directory, and the input directory must
+  not be the output directory or sit inside it. This keeps outputs from
+  overwriting entries or being picked up as entries by the next build. Globs
+  skip the output directory, so `-i . "**/*.css"` doesn't pick up the previous
+  build's output.
+- Entries can't live in `node_modules` or `.git` folders inside the input
+  directory: globs skip them, and naming a file there is a usage error. To build
+  CSS from a package, `@import` it from one of your entries.
+
+No other folders are skipped. With `-i .`, scope your globs to your source
+folders (`"src/**/*.css"`) rather than `"**/*.css"`, which would also build
+stylesheets in folders such as `coverage/` or `storybook-static/`.
+
+These rules cover entries, not partials. A partial can still live inside the
+output directory and be `@import`ed from outside it, and nothing stops an output
+from being written over it — for example, with `-i . -o dist`, an entry
+`theme.css` that imports `dist/theme.css` overwrites its own import. Keep
+partials out of the output directory.
+
+### Symlinks and letter case
+
+These checks compare paths as written: they don't follow symlinks or ignore
+letter case. Two spellings of the same folder are neither detected nor supported
+— for example, `-i src -o Src` on a case-insensitive file system, or an output
+directory that is a symlink to (or into) the input directory, or the reverse.
+
+Symlinks _inside_ the output directory are not supported either: outputs are
+written straight through them, so a link pointing back into the sources would
+overwrite them. A symlinked entry is built under its own path, not its target's.
+
+## Watch mode
+
+With `-w`, the initial build is followed by rebuilds on every change, limited to
+the affected entries: the changed file itself if it is an entry, plus every
+entry that imports it. `Ctrl+C` (SIGINT) or `SIGTERM` shuts the watcher down
+cleanly.
+
+Build errors stay scoped to the failing entry: its previous output is preserved,
+the watcher keeps running, and the error is logged as `file:line:col`.
+
+### What is watched
 
 Only files under `--input-dir` are watched, excluding the output directory and
-`node_modules` / `.git` folders inside it. `@import`s may still reference files
-outside the watched set — e.g. a package's CSS under `node_modules` — and they
-are bundled normally, but changes to them do not trigger a rebuild, and a
-missing import there that appears later (e.g. after `npm install`) is not picked
+any `node_modules` or `.git` folders inside it. `@import`s may still reference
+files outside the watched set — e.g. a package's CSS under `node_modules` — and
+those are bundled normally, but changes to them don't trigger a rebuild, and a
+missing import there that appears later (e.g. after `npm install`) isn't picked
 up. Re-save the importing entry, or restart, to pick them up.
 
 On a case-insensitive file system (the macOS and Windows default), an `@import`
@@ -204,20 +230,19 @@ whose letter case differs from the file name — `@import "Theme.css"` for
 `theme.css` — builds fine, but changes to that file don't trigger a rebuild of
 the importer. Match the file name's case in your `@import`s.
 
+### The entry set
+
 The set of entries is fixed at startup. Creating a new file that matches an
-entry glob does not add it to the watch set; restart `lightningcss-build` to
-pick up new entries. Deleting an entry removes its output; recreating the same
-file later (e.g. via `git checkout`) re-registers it and rebuilds.
+entry glob does not add it; restart `lightningcss-build` to pick up new entries.
+Deleting an entry removes its output; recreating the same file later (e.g. via
+`git checkout`) re-registers it and rebuilds it.
 
 ## Browserslist
 
-Browserslist targets come from your project's `browserslist` config. The tool
-looks in the standard locations, in the usual order of precedence:
-
-1. `browserslist` field in `package.json`
-2. `.browserslistrc`
-3. Browserslist's built-in `defaults`
-   (`> 0.5%, last 2 versions, Firefox ESR, not dead`)
+Targets come from your project's Browserslist config, found the way Browserslist
+itself finds it (see
+[Config File](https://github.com/browserslist/browserslist#config-file) in its
+docs). Without a config, Browserslist's defaults apply.
 
 Example `package.json`:
 
@@ -234,30 +259,31 @@ running it from the repo root with `-i packages/foo/src` uses the root's config.
 Targets are resolved once at startup, so in watch mode a config change takes
 effect only after a restart.
 
-There is no `--targets` flag. If you need a different query per build, set the
-`BROWSERSLIST` env var inline or switch configs with `BROWSERSLIST_ENV`.
+There is no `--targets` flag. To use a different query for a particular build,
+set the `BROWSERSLIST` environment variable inline, or select a config section
+with `BROWSERSLIST_ENV` (see
+[Environment Variables](https://github.com/browserslist/browserslist#environment-variables)).
 
 ## Exit codes
 
-| Code | Meaning                                                             |
-| ---- | ------------------------------------------------------------------- |
-| `0`  | Build succeeded                                                     |
-| `1`  | Build error (parse error, missing `@import`, etc.)                  |
-| `2`  | Usage error (unmatched glob, missing entry, bad dirs, unknown flag) |
+| Code | Meaning                                                                  |
+| ---- | ------------------------------------------------------------------------ |
+| `0`  | Build succeeded                                                          |
+| `1`  | Build error (parse error, missing `@import`, etc.)                       |
+| `2`  | Usage error (unmatched glob, missing entry, invalid directory, bad flag) |
 
-In watch mode, build errors stay scoped to the failing entry — previous good
-outputs are preserved, the watcher keeps running, and the error is logged as
-`file:line:col`.
+In watch mode, build errors don't stop the watcher (see
+[Watch mode](#watch-mode)); a clean shutdown exits `0`.
 
 ## Non-goals
 
-- **Not a `lightningcss-cli` replacement for generic use cases.** The opinions
-  (always bundle, always minify, always respect Browserslist, and always
-  preserve structure) cannot be turned off.
-- **Not a CSS Modules / custom-media / custom-syntax configurator.** If you need
+- **Not a `lightningcss-cli` replacement for general use.** The opinions (always
+  bundle, always minify, always respect Browserslist, always preserve the
+  layout) cannot be turned off.
+- **Not a CSS Modules / custom media / custom syntax configurator.** If you need
   those `lightningcss` features, use `lightningcss-cli` or the API directly.
-- **Not a config-file tool.** All options are passed via CLI `argv` or resolved
-  from standard project files.
+- **Not a config-file tool.** All options come from CLI arguments or standard
+  project files.
 - **Not a general bundler.** No JS, no assets, no CSS Modules JSON, no HMR.
 
 ## License
