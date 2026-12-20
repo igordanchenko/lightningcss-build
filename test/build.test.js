@@ -307,6 +307,30 @@ describe("build", () => {
     expect(stderr).toMatch(/styles\.css.*:\d+:\d+/);
   });
 
+  test("parse error in an imported partial points at the partial", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/q.css": `@import "./p.css";\n.q { color: red; }\n`,
+      "src/p.css": `.p { color: red; }\n@@@ not css {\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/q.css"], { cwd: dir });
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/src[\\/]q\.css: .* at src[\\/]p\.css:2:\d+/);
+  });
+
+  test("missing @import in a nested partial points at the importing partial", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/d.css": `@import "./c.css";\n`,
+      "src/c.css": `@import "./nope.css";\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/d.css"], { cwd: dir });
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/src[\\/]d\.css: .* at src[\\/]c\.css:1:1/);
+  });
+
   test("one unmatched glob among several: exit 2, nothing built", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
