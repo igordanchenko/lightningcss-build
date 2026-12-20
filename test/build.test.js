@@ -331,6 +331,20 @@ describe("build", () => {
     expect(stderr).toMatch(/src[\\/]d\.css: .* at src[\\/]c\.css:1:1/);
   });
 
+  test("lightningcss warnings go to stderr, even with --silent, without failing the build", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/q.css": `@import "./p.css";\n.q { color: red; }\n`,
+      "src/p.css": `.p { color: red; }\n.d:hover-foo { color: red; }\n`,
+    });
+
+    const { code, stdout, stderr } = await runCli(["-s", "src/q.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(/⚠ src[\\/]q\.css: .*hover-foo.* at src[\\/]p\.css:2:\d+/);
+    expect(await readText(dir, "dist/q.css")).toContain(".q{color:red}");
+  });
+
   test("one unmatched glob among several: exit 2, nothing built", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {

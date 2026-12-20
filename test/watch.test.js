@@ -120,6 +120,24 @@ describe("watch", () => {
     await watcher.shutdown();
   });
 
+  test("a rebuild reports lightningcss warnings", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+    });
+
+    const watcher = startWatcher(["src/a.css"], { cwd: dir });
+    await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
+    expect(watcher.stderr).toBe("");
+
+    const before = watcher.stderr.length;
+    await writeFile(join(dir, "src/a.css"), `.a:hover-foo { color: red; }\n`);
+    await watcher.waitFor((_, err) => err.slice(before).includes("⚠"), { timeout: REBUILD_TIMEOUT });
+    expect(watcher.stderr.slice(before)).toMatch(/⚠ src[\\/]a\.css: .*hover-foo.* at src[\\/]a\.css:1:\d+/);
+
+    await watcher.shutdown();
+  });
+
   test("deleting an imported partial surfaces an error", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {

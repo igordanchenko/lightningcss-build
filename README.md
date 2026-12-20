@@ -272,6 +272,10 @@ with `BROWSERSLIST_ENV` (see
 | `1`  | Build error (parse error, missing `@import`, etc.)                       |
 | `2`  | Usage error (unmatched glob, missing entry, invalid directory, bad flag) |
 
+Warnings from `lightningcss` (such as an unrecognized pseudo-class) are printed
+to stderr as `⚠ entry: message at file:line:col`, also with `--silent`, and
+don't change the exit code.
+
 In watch mode, build errors don't stop the watcher (see
 [Watch mode](#watch-mode)); a clean shutdown exits `0`.
 
