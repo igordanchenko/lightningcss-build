@@ -23,7 +23,9 @@ vi.mock("chokidar", async () => {
       watch() {
         fake.log.push("watch");
         const watcher = new EventEmitter();
-        watcher.close = async () => {};
+        watcher.close = async () => {
+          fake.log.push("close");
+        };
         fake.watcher = watcher;
         // watch() attaches its listeners synchronously after this call returns.
         queueMicrotask(() => fake.onWatch?.(watcher));
@@ -59,7 +61,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup() {
+async function setup({ silent = true } = {}) {
   const dir = await createTmp();
   await writeFiles(dir, { "src/a.css": `.a { color: red; }\n` });
   const controller = new AbortController();
@@ -69,7 +71,7 @@ async function setup() {
       inputDir: join(dir, "src"),
       outputDir: join(dir, "dist"),
       cwd: dir,
-      silent: true,
+      silent,
       version: "0.0.0-test",
       signal: controller.signal,
     });
@@ -133,7 +135,57 @@ describe("watch startup", () => {
     controller.abort();
     await expect(exitCode).resolves.toBe(0);
 
-    expect(fake.log).toEqual(["watch", "build:start", "build:end", "build:start", "build:end"]);
+    expect(fake.log).toEqual(["watch", "build:start", "build:end", "build:start", "build:end", "close"]);
     expect(await readText(dir, "dist/a.css")).toBe(".a{color:#00f}");
+  });
+
+  test("an abort while entries resolve exits without watching or building", async () => {
+    const { controller, run } = await setup();
+    controller.abort();
+
+    await expect(run()).resolves.toBe(0);
+    expect(fake.log).toEqual([]);
+  });
+
+  test("an abort before the watcher is ready skips the initial build", async () => {
+    const { controller, run } = await setup();
+    const watching = Promise.withResolvers();
+    // The watcher never becomes ready on its own.
+    fake.onWatch = watching.resolve;
+
+    const exitCode = run();
+    await watching.promise;
+    controller.abort();
+    await expect(exitCode).resolves.toBe(0);
+
+    expect(fake.log).toEqual(["watch", "close"]);
+  });
+
+  test("an abort during the initial build finishes it, then stops without rebuilding or 'ready'", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    const { dir, controller, run } = await setup({ silent: false });
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const release = Promise.withResolvers();
+    const firstBuild = Promise.withResolvers();
+
+    fake.onWatch = (watcher) => watcher.emit("ready");
+    fake.gate = release.promise;
+    fake.onBuild = firstBuild.resolve;
+
+    const exitCode = run();
+    await firstBuild.promise;
+
+    // A change queued behind the initial build, then Ctrl+C while it runs.
+    fake.watcher.emit("change", join(dir, "src", "a.css"));
+    vi.runAllTimers();
+    controller.abort();
+    release.resolve();
+    await expect(exitCode).resolves.toBe(0);
+
+    expect(fake.log).toEqual(["watch", "build:start", "build:end", "close"]);
+    expect(await readText(dir, "dist/a.css")).toBe(".a{color:red}");
+    expect(stdout.mock.calls.map(([chunk]) => String(chunk)).join("")).not.toContain("ready");
+    stdout.mockRestore();
   });
 });

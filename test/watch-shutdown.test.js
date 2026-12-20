@@ -7,6 +7,8 @@ import { createTmp, writeFiles } from "./helpers.js";
 // The rest of the watch suite spawns the real CLI, but a watcher.close()
 // failure can't be injected from outside the process, so this test mocks
 // chokidar and drives watch() in-process instead.
+const watching = vi.hoisted(() => Promise.withResolvers());
+
 vi.mock("chokidar", async () => {
   const { EventEmitter } = await import("node:events");
   return {
@@ -16,6 +18,7 @@ vi.mock("chokidar", async () => {
         watcher.close = () => Promise.reject(new Error("EPERM: operation not permitted"));
         // watch() attaches its listeners synchronously after this call returns.
         setImmediate(() => watcher.emit("ready"));
+        watching.resolve();
         return watcher;
       },
     },
@@ -43,6 +46,7 @@ describe("watch shutdown", () => {
       version: "0.0.0-test",
       signal: controller.signal,
     });
+    await watching.promise;
     controller.abort();
 
     // A rejecting close() must neither leave watch() unsettled nor escape as
