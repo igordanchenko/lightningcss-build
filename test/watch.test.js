@@ -14,6 +14,21 @@ async function waitBuilt(watcher, src, dst, { since = 0, ...opts } = {}) {
 }
 
 describe("watch", () => {
+  test("the initial build ends with a summary before 'ready'", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/b.css": `@import "./missing.css";\n`,
+    });
+
+    const watcher = startWatcher(["src/*.css"], { cwd: dir });
+    const { stdout } = await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
+
+    expect(stdout).toMatch(/\nbuilt 1 of 2 files in \d+ms\nready\n$/);
+
+    await watcher.shutdown();
+  });
+
   test("modifying an entry rebuilds only that entry", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
