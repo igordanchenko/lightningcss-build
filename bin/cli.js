@@ -4,8 +4,6 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { build } from "../lib/build.js";
-
 const HELP = `Usage: lightningcss-build [options] [entries...]
 
 Arguments:
@@ -75,6 +73,10 @@ async function main() {
     const { watch } = await import("../lib/watch.js");
     return await watch({ ...options, signal: controller.signal });
   }
+  // Loaded only now, like watch.js: lightningcss loads its native binary on
+  // import, and a broken install (a missing platform package) must not take
+  // --help and --version down with it.
+  const { build } = await import("../lib/build.js");
   return await build(options);
 }
 
