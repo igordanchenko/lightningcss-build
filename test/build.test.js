@@ -259,6 +259,19 @@ describe("build", () => {
     expect(await readText(dir, "dist/styles.css")).toContain(":root{--fg:#111}");
   });
 
+  test("byte order marks are stripped from the entry and its partials", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/styles.css": `\uFEFF@import "./a.css";\n@import "./b.css";\n.app { color: red; }\n`,
+      "src/a.css": `.a { color: blue; }\n`,
+      "src/b.css": `\uFEFF.b { color: green; }\n`,
+    });
+
+    const { code } = await runCli(["src/styles.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(await readText(dir, "dist/styles.css")).toBe(".a{color:#00f}.b{color:green}.app{color:red}");
+  });
+
   test("browserslist in package.json affects output", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
