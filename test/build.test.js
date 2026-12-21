@@ -398,6 +398,57 @@ describe("build", () => {
     expect(await readText(dir, "dist/q.css")).toContain(".q{color:red}");
   });
 
+  test("npm: imports resolve from the nearest node_modules up from the importing file", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/deep/a.css": `@import "npm:pkg/dist/x.css";\n@import "npm:@scope/ui/b.css";\n`,
+      "node_modules/pkg/dist/x.css": `.x { color: red; }\n`,
+      "node_modules/@scope/ui/b.css": `.b { color: red; }\n`,
+      // Shadowed by src/node_modules/near, which is nearer to the importer.
+      "src/c.css": `@import "npm:near/n.css";\n`,
+      "node_modules/near/n.css": `.far { color: red; }\n`,
+      "src/node_modules/near/n.css": `.near { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/deep/a.css", "src/c.css"], { cwd: dir });
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(await readText(dir, "dist/deep/a.css")).toBe(".x,.b{color:red}");
+    expect(await readText(dir, "dist/c.css")).toBe(".near{color:red}");
+  });
+
+  test("a bare @import stays relative, even when a package of that name exists", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `@import "pkg/x.css";\n`,
+      "node_modules/pkg/x.css": `.x { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/a.css"], { cwd: dir });
+    expect(code).toBe(1);
+    expect(stderr).toContain(join("src", "pkg", "x.css"));
+  });
+
+  test("npm: import errors point at the @import", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/missing.css": `\n@import "npm:nope/x.css";\n`,
+      "src/nofile.css": `@import "npm:pkg";\n`,
+      "src/badname.css": `@import "npm:@scope";\n`,
+      "node_modules/pkg/x.css": `.x { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/*.css"], { cwd: dir });
+    expect(code).toBe(1);
+    expect(stderr).toMatch(
+      /src[\\/]missing\.css: cannot find package 'nope' for 'npm:nope\/x\.css' at src[\\/]missing\.css:2:1/,
+    );
+    expect(stderr).toMatch(
+      /src[\\/]nofile\.css: 'npm:pkg' must name a file in the package, e\.g\. 'npm:pkg\/dist\/pkg\.css'/,
+    );
+    expect(stderr).toMatch(/src[\\/]badname\.css: invalid package name in 'npm:@scope'/);
+  });
+
   test("one unmatched glob among several: exit 2, nothing built", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {

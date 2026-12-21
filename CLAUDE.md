@@ -33,6 +33,9 @@ browserslist targets, preserve layout). No config file — everything comes from
 - `lib/resolve.js` — entry expansion and location checks.
 - `lib/build.js#buildEntry` — the single build primitive; its `resolver.read`
   hook records each entry's dependencies. Reused by watch.
+- `lib/imports.js` — the `resolver.resolve` hook: `@import`s stay relative (CSS
+  semantics); `npm:pkg/file.css` walks up `node_modules` from the importing
+  file, paths as written. A bare `npm:pkg` is a reserved error.
 - `lib/watch.js` — chokidar watcher and incremental rebuilds.
 - `lib/log.js` — all console output for both modes.
 

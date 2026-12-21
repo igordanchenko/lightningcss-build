@@ -184,7 +184,8 @@ build a `_`-prefixed file anyway, name its path directly
   build's output.
 - Entries can't live in `node_modules` or `.git` folders inside the input
   directory: globs skip them, and naming a file there is a usage error. To build
-  CSS from a package, `@import` it from one of your entries.
+  CSS from a package, `@import` it from one of your entries (see
+  [Importing package CSS](#importing-package-css)).
 
 No other folders are skipped. With `-i .`, scope your globs to your source
 folders (`"src/**/*.css"`) rather than `"**/*.css"`, which would also build
@@ -195,6 +196,28 @@ output directory and be `@import`ed from outside it, and nothing stops an output
 from being written over it — for example, with `-i . -o dist`, an entry
 `theme.css` that imports `dist/theme.css` overwrites its own import. Keep
 partials out of the output directory.
+
+### Importing package CSS
+
+`@import` paths resolve relative to the importing file, as in CSS itself, so
+`@import "pkg/theme.css"` looks for `pkg/theme.css` next to the importing file.
+To import a file from an installed package, prefix it with `npm:`:
+
+```css
+@import "npm:pkg/dist/theme.css";
+@import "npm:@scope/pkg/theme.css";
+```
+
+The package is looked up the way Node looks up packages: in the nearest
+`node_modules` folder, starting next to the importing file and moving up. The
+rest of the specifier is a file path inside the package folder; the package's
+`exports` map is not consulted. A bare `npm:pkg`, without a file, is an error.
+
+`npm:` is a convenience for your own stylesheets, not a standard: don't expect
+packages to use it in their CSS, and don't use it in CSS you publish.
+
+Remote imports such as `@import url("https://…")` are not supported and fail the
+build.
 
 ### Symlinks and letter case
 
