@@ -57,6 +57,9 @@ order: inputs (patterns, inputDir, outputDir) → `cwd` → `silent` → `versio
   later without a breaking change.
 - `exclusionReason()` is the one rule for where entries can't live. Don't
   re-encode it elsewhere.
+- Globs (the default included) skip `_`-prefixed files via `isPartial()`; only
+  the file name counts, and a literal path to a partial builds it. This is a
+  glob filter, not an `exclusionReason`.
 - Limitations documented in the README (symlinks inside `outputDir`, unwatched
   external `@import`s, overwritten partials, new files needing a restart) are
   deliberate — don't add guards for them.

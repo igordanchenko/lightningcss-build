@@ -451,21 +451,59 @@ describe("build", () => {
     },
   );
 
-  test("a [!_] glob skips partials at any depth", async () => {
+  test("globs skip _-prefixed partials at any depth, but not _-prefixed folders", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `@import "./sub/_vars.css";\n.a { color: var(--fg); }\n`,
       "src/_mixins.css": `.m { color: red; }\n`,
       "src/sub/b.css": `.b { color: red; }\n`,
       "src/sub/_vars.css": `:root { --fg: #111; }\n`,
+      "src/_internal/c.css": `.c { color: red; }\n`,
     });
 
-    const { code } = await runCli(["src/**/[!_]*.css"], { cwd: dir });
+    const { code } = await runCli(["src/**/*.css"], { cwd: dir });
     expect(code).toBe(0);
     expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
     expect(existsSync(join(dir, "dist/sub/b.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/_internal/c.css"))).toBe(true);
     expect(existsSync(join(dir, "dist/_mixins.css"))).toBe(false);
     expect(existsSync(join(dir, "dist/sub/_vars.css"))).toBe(false);
+  });
+
+  test("a literal path to a partial builds it", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/_theme.css": `.t { color: red; }\n`,
+    });
+
+    const { code } = await runCli(["src/_theme.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(existsSync(join(dir, "dist/_theme.css"))).toBe(true);
+  });
+
+  test("a glob that matches only partials exits 2 with a hint", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/sub/_vars.css": `:root { --fg: #111; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/a.css", "src/sub/*.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain(`no files matched 'src/sub/*.css' (globs skip _-prefixed partials`);
+    expect(existsSync(join(dir, "dist"))).toBe(false);
+  });
+
+  test("a glob that matches nothing at all gets no partials hint", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+    });
+
+    const { code, stderr } = await runCli(["src/sub/*.css"], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain(`no files matched 'src/sub/*.css'`);
+    expect(stderr).not.toContain("partials");
   });
 
   test("existing file whose path contains glob syntax is used as-is", async () => {
@@ -488,13 +526,13 @@ describe("build", () => {
     await writeFiles(dir, {
       "a.css": `.a { color: red; }\n`,
       "theme.pcss": `.t { color: red; }\n`,
-      "_vars.pcss": `:root { --fg: #111; }\n`,
+      "print.pcss": `.p { color: red; }\n`,
     });
 
-    const { code } = await runCli(["-i", ".", "!(_)*.pcss"], { cwd: dir });
+    const { code } = await runCli(["-i", ".", "!(print).pcss"], { cwd: dir });
     expect(code).toBe(0);
     expect(existsSync(join(dir, "dist/theme.pcss"))).toBe(true);
-    expect(existsSync(join(dir, "dist/_vars.pcss"))).toBe(false);
+    expect(existsSync(join(dir, "dist/print.pcss"))).toBe(false);
     expect(existsSync(join(dir, "dist/a.css"))).toBe(false);
   });
 
@@ -585,19 +623,32 @@ describe("build", () => {
     expect(stderr).toContain(`no files matched 'src/{themes,nope}'`);
   });
 
-  test("no entries: defaults to <input-dir>/*.css", async () => {
+  test("no entries: defaults to <input-dir>/*.css, minus partials", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `.a { color: red; }\n`,
       "src/nested/b.css": `.b { color: blue; }\n`,
       "src/vendor.css/inner.css": `.inner { color: blue; }\n`,
+      "src/_vars.css": `:root { --fg: #111; }\n`,
     });
 
     const { code } = await runCli([], { cwd: dir });
     expect(code).toBe(0);
     expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/_vars.css"))).toBe(false);
     expect(existsSync(join(dir, "dist/nested/b.css"))).toBe(false);
     expect(existsSync(join(dir, "dist/vendor.css"))).toBe(false);
+  });
+
+  test("no entries and only partials in <input-dir>: exit 2 with a hint", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/_vars.css": `:root { --fg: #111; }\n`,
+    });
+
+    const { code, stderr } = await runCli([], { cwd: dir });
+    expect(code).toBe(2);
+    expect(stderr).toContain(`no files matched '${join("src", "*.css")}' (globs skip _-prefixed partials`);
   });
 
   test("--output-dir writes outputs to a custom directory, structure preserved", async () => {

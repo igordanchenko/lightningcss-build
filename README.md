@@ -31,6 +31,7 @@ Every build:
 - mirrors the source directory structure in the output directory
 - expands glob patterns itself, so quoted patterns behave the same in every
   shell on macOS, Linux, and Windows
+- skips `_`-prefixed partials when expanding globs
 
 In watch mode, it rebuilds only the entries a change affects — editing a shared
 `@import` partial rebuilds only the entries that import it.
@@ -60,15 +61,19 @@ lightningcss-build [options] [entries...]
 
 Each entry is a file path or a glob pattern, resolved relative to the current
 working directory. With no entries, it builds `<input-dir>/*.css` — the
-top-level `.css` files in the source root, a common layout for libraries.
+top-level `.css` files in the source root, a common layout for libraries. Globs,
+the default included, skip `_`-prefixed partials (see
+[Entries vs. partials](#entries-vs-partials)).
 
 Each entry (or each file an entry glob matches) produces its own output at
 `<output-dir>/<path-relative-to-input-dir>`. See
 [Entries and outputs](#entries-and-outputs) for the full rules.
 
 > **Quote your globs.** Without quotes, some shells expand globs themselves, and
-> inconsistently — `sh` does not understand `**`. Quoting hands expansion to
-> `lightningcss-build`, which behaves identically on macOS, Linux, and Windows.
+> inconsistently — `sh` does not understand `**`. A shell-expanded glob also
+> arrives as a list of file paths, so `_`-prefixed partials in it are built.
+> Quoting hands expansion to `lightningcss-build`, which behaves identically on
+> macOS, Linux, and Windows.
 
 ## Examples
 
@@ -94,18 +99,8 @@ Each entry (or each file an entry glob matches) produces its own output at
 }
 ```
 
-→ one output per matched file, preserving the directory layout.
-
-**Excluding partials.** Every stylesheet in the tree except `_`-prefixed
-partials:
-
-```json
-{
-  "scripts": {
-    "build:css": "lightningcss-build \"src/**/[!_]*.css\""
-  }
-}
-```
+→ one output per matched file, preserving the directory layout. `_`-prefixed
+partials such as `src/components/_tokens.css` are skipped.
 
 **Custom input and output directories.** Stylesheets under `styles/`, written to
 `build/css/`:
@@ -160,6 +155,12 @@ inlined into its importer and never written on its own. A file that is both an
 entry _and_ `@import`ed by another entry is written on its own _and_ inlined
 into its importer.
 
+Globs never match files whose name starts with `_` (the Sass convention), so
+`"src/**/*.css"` builds every stylesheet except `_tokens.css`-style partials.
+Only the file name counts: files inside a `_`-prefixed folder still match. To
+build a `_`-prefixed file anyway, name its path directly
+(`lightningcss-build src/_theme.css`).
+
 ### Resolving entry arguments
 
 - An argument that names an existing file is used as-is, even if its name
@@ -167,10 +168,10 @@ into its importer.
   treated as a glob.
 - Every argument must resolve to something. A glob that matches no files, or a
   file path that doesn't exist or isn't a file, is a usage error (exit `2`).
+- A glob that matches only `_`-prefixed partials counts as matching nothing.
 - Exclusion patterns (`!pattern`) are not supported and exit `2`. Write a glob
-  that skips the files instead — `"src/**/[!_]*.css"` builds everything except
-  `_`-prefixed partials. Extglobs such as `"!(_*).css"` are ordinary patterns
-  and work.
+  that matches only the files you want instead. Extglobs such as
+  `"!(print).css"` are ordinary patterns and work.
 
 ### Where entries can live
 
