@@ -567,17 +567,37 @@ describe("build", () => {
     },
   );
 
+  test("globs match files only, never the contents of a matching folder", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/vendor.css/inner.css": `.inner { color: blue; }\n`,
+      "src/themes/dark.css": `.dark { color: red; }\n`,
+    });
+
+    const { code } = await runCli(["src/*.css"], { cwd: dir });
+    expect(code).toBe(0);
+    expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
+    expect(existsSync(join(dir, "dist/vendor.css"))).toBe(false);
+
+    const { code: braceCode, stderr } = await runCli(["src/{themes,nope}"], { cwd: dir });
+    expect(braceCode).toBe(2);
+    expect(stderr).toContain(`no files matched 'src/{themes,nope}'`);
+  });
+
   test("no entries: defaults to <input-dir>/*.css", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `.a { color: red; }\n`,
       "src/nested/b.css": `.b { color: blue; }\n`,
+      "src/vendor.css/inner.css": `.inner { color: blue; }\n`,
     });
 
     const { code } = await runCli([], { cwd: dir });
     expect(code).toBe(0);
     expect(existsSync(join(dir, "dist/a.css"))).toBe(true);
     expect(existsSync(join(dir, "dist/nested/b.css"))).toBe(false);
+    expect(existsSync(join(dir, "dist/vendor.css"))).toBe(false);
   });
 
   test("--output-dir writes outputs to a custom directory, structure preserved", async () => {
