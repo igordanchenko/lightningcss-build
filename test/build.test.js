@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, stat, symlink } from "node:fs/promises";
+import { chmod, mkdir, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
@@ -474,6 +474,25 @@ describe("build", () => {
     expect(stderr).toContain(`entry 'src/mian.css' does not exist`);
     expect(existsSync(join(dir, "dist"))).toBe(false);
   });
+
+  // chmod can't deny access on Windows, and root bypasses it.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "unreadable input dir reports the real error, not 'does not exist'",
+    async () => {
+      const dir = await createTmp();
+      await writeFiles(dir, {
+        "locked/src/a.css": `.a { color: red; }\n`,
+      });
+      // Restored before the temp dir's cleanup, which couldn't remove it.
+      await chmod(join(dir, "locked"), 0o000);
+      const { code, stderr } = await runCli(["-i", "locked/src"], { cwd: dir }).finally(() =>
+        chmod(join(dir, "locked"), 0o755),
+      );
+      expect(code).toBe(1);
+      expect(stderr).toContain("EACCES");
+      expect(stderr).not.toContain("does not exist");
+    },
+  );
 
   test("directory as literal entry exits 2", async () => {
     const dir = await createTmp();
