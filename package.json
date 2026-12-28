@@ -39,7 +39,7 @@
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "commitlint-pre-push": "1.0.3",
+    "commitlint-pre-push": "2.0.0",
     "husky": "9.1.7",
     "lint-staged": "17.7.0",
     "oxfmt": "0.83.0",
