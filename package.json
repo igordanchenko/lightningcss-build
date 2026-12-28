@@ -41,9 +41,9 @@
     "@commitlint/config-conventional": "21.3.0",
     "commitlint-pre-push": "1.0.3",
     "husky": "9.1.7",
-    "lint-staged": "17.7.0",
-    "oxfmt": "0.83.0",
-    "oxlint": "1.98.0",
+    "lint-staged": "17.7.1",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "vitest": "5.1.2"
   },
   "keywords": [
