@@ -142,7 +142,7 @@ describe("build", () => {
     for (let run = 0; run < 2; run += 1) {
       const { code, stdout } = await runCli(["-i", ".", "**/*.css"], { cwd: proj });
       expect(code).toBe(0);
-      expect(stdout).toContain(`→ ${join("dist", "src", "a.css")}`);
+      expect(stdout).toContain(`✓ ${join("dist", "src", "a.css")}  `);
     }
     expect(existsSync(join(dir, "shared/dist/src/a.css"))).toBe(true);
     expect(existsSync(join(dir, "shared/dist/dist"))).toBe(false);
@@ -766,7 +766,7 @@ describe("build", () => {
     expect(info.size).toBeGreaterThan(0);
   });
 
-  test("stdout: header, per-entry arrow line, summary", async () => {
+  test("stdout: header, per-entry line with the size, summary", async () => {
     const dir = await createTmp();
     await writeFiles(dir, {
       "src/a.css": `.a { color: red; }\n`,
@@ -775,8 +775,8 @@ describe("build", () => {
     const { code, stdout } = await runCli(["src/a.css"], { cwd: dir });
     expect(code).toBe(0);
     expect(stdout.split("\n")[0]).toBe(`lightningcss-build v${pkg.version} building src`);
-    expect(stdout).toContain(`${join("src", "a.css")} → ${join("dist", "a.css")}`);
-    expect(stdout).toMatch(/built 1 file in \d+ms/);
+    expect(stdout.split("\n")[1]).toBe(`✓ ${join("dist", "a.css")}  0.01 kB`);
+    expect(stdout).toMatch(/built 1 file in (\d+ms|\d+\.\ds)/);
   });
 
   test("stdout: header names the current directory as '.' with -i .", async () => {
@@ -799,7 +799,22 @@ describe("build", () => {
 
     const { code, stdout } = await runCli(["src/*.css"], { cwd: dir });
     expect(code).toBe(0);
-    expect(stdout).toMatch(/built 2 files in \d+ms/);
+    expect(stdout).toMatch(/built 2 files in (\d+ms|\d+\.\ds)/);
+  });
+
+  test("stdout: sizes are aligned", async () => {
+    const dir = await createTmp();
+    await writeFiles(dir, {
+      "src/a.css": `.a { color: red; }\n`,
+      "src/long.css": `.a { content: "${"x".repeat(12000)}"; }\n`,
+    });
+
+    const { code, stdout } = await runCli([], { cwd: dir });
+    expect(code).toBe(0);
+    expect(stdout.split("\n").slice(1, 3)).toEqual([
+      `✓ ${join("dist", "a.css")}      0.01 kB`,
+      `✓ ${join("dist", "long.css")}  12.01 kB`,
+    ]);
   });
 
   test("partial failure: exit 1, summary shows X of N", async () => {
@@ -811,7 +826,7 @@ describe("build", () => {
 
     const { code, stdout, stderr } = await runCli(["src/*.css"], { cwd: dir });
     expect(code).toBe(1);
-    expect(stdout).toMatch(/built 1 of 2 files in \d+ms/);
+    expect(stdout).toMatch(/built 1 of 2 files in (\d+ms|\d+\.\ds)/);
     expect(stderr).toContain("✗");
   });
 

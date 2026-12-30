@@ -38,7 +38,7 @@ export function runCli(args, { cwd }) {
     let stdout = "";
     let stderr = "";
     // Decode as a stream: naive Buffer concatenation corrupts a multibyte
-    // char (✓ ✗ →) that straddles a chunk boundary.
+    // char (✓ ✗) that straddles a chunk boundary.
     proc.stdout.setEncoding("utf8");
     proc.stderr.setEncoding("utf8");
     proc.stdout.on("data", (c) => (stdout += c));
@@ -57,7 +57,7 @@ export function startWatcher(args, { cwd }) {
   const listeners = [];
 
   // Same multibyte-safe decoding as runCli — the watch tests' waitFor
-  // predicates match on ✓ ✗ → markers.
+  // predicates match on ✓ ✗ markers.
   proc.stdout.setEncoding("utf8");
   proc.stderr.setEncoding("utf8");
   proc.stdout.on("data", (chunk) => {

@@ -9,8 +9,8 @@ import { createTmp, readText, sleep, startWatcher, writeFiles } from "./helpers.
 const INITIAL_TIMEOUT = 5_000;
 const REBUILD_TIMEOUT = 5_000;
 
-async function waitBuilt(watcher, src, dst, { since = 0, ...opts } = {}) {
-  return watcher.waitFor((out) => out.slice(since).includes(`${src} → ${dst}`), opts);
+async function waitBuilt(watcher, dst, { since = 0, ...opts } = {}) {
+  return watcher.waitFor((out) => out.slice(since).includes(`✓ ${dst}  `), opts);
 }
 
 describe("watch", () => {
@@ -24,7 +24,7 @@ describe("watch", () => {
     const watcher = startWatcher(["src/*.css"], { cwd: dir });
     const { stdout } = await watcher.waitForLine("ready", { timeout: INITIAL_TIMEOUT });
 
-    expect(stdout).toMatch(/\nbuilt 1 of 2 files in \d+ms\nready\n$/);
+    expect(stdout).toMatch(/\nbuilt 1 of 2 files in (\d+ms|\d+\.\ds)\nready\n$/);
 
     await watcher.shutdown();
   });
@@ -41,15 +41,14 @@ describe("watch", () => {
 
     const before = watcher.stdout.length;
     await writeFile(join(dir, "src/a.css"), `.a { color: green; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: before,
       timeout: REBUILD_TIMEOUT,
     });
     await sleep(100);
 
     const since = watcher.stdout.slice(before);
-    expect(since).toContain(`${join("src", "a.css")} → ${join("dist", "a.css")}`);
-    expect(since).not.toContain(`${join("src", "b.css")} → ${join("dist", "b.css")}`);
+    expect(since).not.toContain(`✓ ${join("dist", "b.css")}  `);
     expect(await readText(dir, "dist/a.css")).toContain("green");
 
     await watcher.shutdown();
@@ -69,20 +68,18 @@ describe("watch", () => {
 
     const before = watcher.stdout.length;
     await writeFile(join(dir, "src/vars.css"), `:root { --fg: #222; }\n`);
-    await waitBuilt(watcher, join("src", "one.css"), join("dist", "one.css"), {
+    await waitBuilt(watcher, join("dist", "one.css"), {
       since: before,
       timeout: REBUILD_TIMEOUT,
     });
-    await waitBuilt(watcher, join("src", "two.css"), join("dist", "two.css"), {
+    await waitBuilt(watcher, join("dist", "two.css"), {
       since: before,
       timeout: REBUILD_TIMEOUT,
     });
     await sleep(100);
 
     const since = watcher.stdout.slice(before);
-    expect(since).toContain(`${join("src", "one.css")} → ${join("dist", "one.css")}`);
-    expect(since).toContain(`${join("src", "two.css")} → ${join("dist", "two.css")}`);
-    expect(since).not.toContain(`${join("src", "three.css")} → ${join("dist", "three.css")}`);
+    expect(since).not.toContain(`✓ ${join("dist", "three.css")}  `);
     expect(await readText(dir, "dist/one.css")).toContain("#222");
 
     await watcher.shutdown();
@@ -125,11 +122,10 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/a.css"), `.a { color: #00f; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
-    expect(watcher.stdout.slice(beforeFix)).toContain(`${join("src", "a.css")} → ${join("dist", "a.css")}`);
     expect(await readText(dir, "dist/a.css")).toContain("#00f");
 
     await watcher.shutdown();
@@ -171,11 +167,11 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/vars.css"), `:root { --fg: #333; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
-    expect(watcher.stdout.slice(beforeFix)).toContain(`${join("src", "a.css")} → ${join("dist", "a.css")}`);
+    expect(watcher.stdout.slice(beforeFix)).toContain(`✓ ${join("dist", "a.css")}  `);
 
     await watcher.shutdown();
   });
@@ -192,7 +188,7 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/missing.css"), `:root { --fg: #111; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
@@ -218,7 +214,7 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/missing.css"), `:root { --fg: #111; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
@@ -245,7 +241,7 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/vars.css"), `:root { --fg: #333; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
@@ -362,7 +358,7 @@ describe("watch", () => {
 
     const beforeFix = watcher.stdout.length;
     await writeFile(join(dir, "src/a.css"), `.a { color: #00f; }\n`);
-    await waitBuilt(watcher, join("src", "a.css"), join("dist", "a.css"), {
+    await waitBuilt(watcher, join("dist", "a.css"), {
       since: beforeFix,
       timeout: REBUILD_TIMEOUT,
     });
